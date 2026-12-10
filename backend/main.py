@@ -82,6 +82,8 @@ class GuestUserAdmin(ModelView, model=GuestUser):
     column_list = [GuestUser.nickname, GuestUser.email, GuestUser.is_registered, GuestUser.avatar, GuestUser.token, GuestUser.created_at]
     column_details_list = [GuestUser.token, GuestUser.nickname, GuestUser.email, GuestUser.is_registered, GuestUser.avatar, GuestUser.created_at]
     column_searchable_list = [GuestUser.nickname, GuestUser.email]
+    column_sortable_list = [GuestUser.nickname, GuestUser.email, GuestUser.is_registered, GuestUser.avatar, GuestUser.token, GuestUser.created_at]
+    column_default_sort = [(GuestUser.created_at, True)]
     column_labels = {
         "token": "User Token",
         "nickname": "Nickname",
@@ -145,6 +147,8 @@ class RoomAdmin(ModelView, model=Room):
     icon = "fa-solid fa-door-open"
     column_list = [Room.code, Room.status, Room.host, Room.created_at]
     column_searchable_list = [Room.code]
+    column_sortable_list = [Room.code, Room.status, Room.created_at]
+    column_default_sort = [(Room.created_at, True)]
     column_labels = {
         "code": "Room Code",
         "status": "Status",
@@ -158,6 +162,8 @@ class RoomPlayerAdmin(ModelView, model=RoomPlayer):
     name_plural = "Room Players"
     icon = "fa-solid fa-users"
     column_list = [RoomPlayer.room, RoomPlayer.user, RoomPlayer.slot_index, RoomPlayer.joined_at]
+    column_sortable_list = [RoomPlayer.slot_index, RoomPlayer.joined_at]
+    column_default_sort = [(RoomPlayer.joined_at, True)]
     column_labels = {
         "room": "Room",
         "user": "Player",
@@ -171,6 +177,8 @@ class OTPRequestAdmin(ModelView, model=OTPRequest):
     icon = "fa-solid fa-key"
     column_list = [OTPRequest.email, OTPRequest.otp_code, OTPRequest.created_at, OTPRequest.expires_at]
     column_searchable_list = [OTPRequest.email]
+    column_sortable_list = [OTPRequest.email, OTPRequest.otp_code, OTPRequest.created_at, OTPRequest.expires_at]
+    column_default_sort = [(OTPRequest.created_at, True)]
     column_labels = {
         "email": "Email Address",
         "otp_code": "OTP Code",
