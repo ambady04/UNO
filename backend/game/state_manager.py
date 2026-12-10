@@ -3,6 +3,7 @@ import os
 import time
 import uuid
 from contextlib import contextmanager
+from urllib.parse import unquote, urlparse
 
 import redis
 
@@ -31,6 +32,18 @@ def _create_redis_client():
         return UpstashRedis(url=rest_url, token=rest_token)
 
     redis_url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0").strip()
+
+    # On Vercel, automatically switch Upstash TCP URLs (*.upstash.io) to Upstash HTTPS REST
+    # to avoid socket.getaddrinfo EBUSY / frozen-socket errors in serverless containers.
+    if os.getenv("VERCEL"):
+        parsed = urlparse(redis_url)
+        if parsed.hostname and parsed.hostname.endswith(".upstash.io") and parsed.password:
+            from upstash_redis import Redis as UpstashRedis
+            return UpstashRedis(
+                url=f"https://{parsed.hostname}",
+                token=unquote(parsed.password),
+            )
+
     try:
         return redis.Redis.from_url(redis_url, decode_responses=True, protocol=2)
     except Exception as e:
