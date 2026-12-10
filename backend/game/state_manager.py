@@ -1,25 +1,50 @@
-import redis
 import json
+import os
 import time
+import uuid
 from contextlib import contextmanager
+
+import redis
+
 from .game_logic import check_deck_integrity, resolve_turn_timeout
 
-import os
+_UNLOCK_LUA = """
+if redis.call("get", KEYS[1]) == ARGV[1] then
+    return redis.call("del", KEYS[1])
+else
+    return 0
+end
+"""
 
-# Connect to Redis using environment variables (supports redis:// and rediss:// for Upstash)
-redis_url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0").strip()
-try:
-    redis_client = redis.Redis.from_url(redis_url, decode_responses=True, protocol=2)
-except Exception as e:
-    print(f"Redis initialization warning: {e}")
-    redis_client = redis.Redis.from_url("redis://127.0.0.1:6379/0", decode_responses=True, protocol=2)
+
+def _create_redis_client():
+    """
+    Creates a Redis client lazily.
+    Prefers Upstash REST (HTTP) when UPSTASH_REDIS_REST_URL & UPSTASH_REDIS_REST_TOKEN
+    are configured (avoids raw TCP/socket.getaddrinfo EBUSY issues in Vercel serverless),
+    and falls back to redis-py TCP via REDIS_URL for local development.
+    """
+    rest_url = os.getenv("UPSTASH_REDIS_REST_URL", "").strip()
+    rest_token = os.getenv("UPSTASH_REDIS_REST_TOKEN", "").strip()
+    if rest_url and rest_token:
+        from upstash_redis import Redis as UpstashRedis
+        return UpstashRedis(url=rest_url, token=rest_token)
+
+    redis_url = os.getenv("REDIS_URL", "redis://127.0.0.1:6379/0").strip()
+    try:
+        return redis.Redis.from_url(redis_url, decode_responses=True, protocol=2)
+    except Exception as e:
+        print(f"Redis initialization warning: {e}")
+        return redis.Redis.from_url("redis://127.0.0.1:6379/0", decode_responses=True, protocol=2)
+
 
 class VersionMismatchError(ValueError):
     pass
 
+
 class GameStateManager:
-    def __init__(self, r_client=redis_client):
-        self.r = r_client
+    def __init__(self, r_client=None):
+        self.r = r_client if r_client is not None else _create_redis_client()
 
     def get_game_key(self, room_code):
         return f"game:{room_code}"
@@ -34,21 +59,46 @@ class GameStateManager:
     def lock_room(self, room_code, timeout=5):
         """
         Acquires a Redis distributed lock for a minimal critical section.
-        Ensures safe release in try/finally block.
+        Supports both redis-py (`.lock()`) and upstash-redis REST (`SET NX PX` + Lua unlock).
         """
         lock_key = self.get_lock_key(room_code)
-        lock = self.r.lock(lock_key, timeout=timeout, sleep=0.1)
-        acquired = lock.acquire(blocking=True, blocking_timeout=timeout)
+
+        if hasattr(self.r, "lock"):
+            lock = self.r.lock(lock_key, timeout=timeout, sleep=0.1)
+            acquired = lock.acquire(blocking=True, blocking_timeout=timeout)
+            if not acquired:
+                raise TimeoutError("Could not acquire room lock. Please try again.")
+            try:
+                yield
+            finally:
+                try:
+                    lock.release()
+                except Exception:
+                    pass
+            return
+
+        # Upstash REST distributed lock
+        token = str(uuid.uuid4())
+        deadline = time.monotonic() + timeout
+        ttl_ms = int(timeout * 1000)
+        acquired = False
+
+        while time.monotonic() < deadline:
+            if self.r.set(lock_key, token, nx=True, px=ttl_ms):
+                acquired = True
+                break
+            time.sleep(0.05)
+
         if not acquired:
             raise TimeoutError("Could not acquire room lock. Please try again.")
+
         try:
             yield
         finally:
-            # Safely release lock
             try:
-                lock.release()
+                self.r.eval(_UNLOCK_LUA, keys=[lock_key], args=[token])
             except Exception:
-                pass # Lock might have already expired or been released
+                pass
 
     def is_event_processed(self, room_code, event_id):
         """
