@@ -14,10 +14,11 @@ load_dotenv()
 # Preferred: Use DATABASE_URL if it exists (recommended for cloud deployments)
 DATABASE_URL = os.getenv("DATABASE_URL")
 if DATABASE_URL:
-    if DATABASE_URL.startswith("postgres://"):
-        DATABASE_URL = DATABASE_URL.replace("postgres://", "postgresql://", 1)
-    elif DATABASE_URL.startswith("postgresql+psycopg://"):
-        DATABASE_URL = DATABASE_URL.replace("postgresql+psycopg://", "postgresql+psycopg2://", 1)
+    DATABASE_URL = DATABASE_URL.strip().strip('"').strip("'")
+    if "://" in DATABASE_URL:
+        scheme, rest = DATABASE_URL.split("://", 1)
+        if scheme in ("postgres", "postgresql", "postgresql+psycopg", "postgres+psycopg"):
+            DATABASE_URL = f"postgresql+psycopg2://{rest}"
 
 # Fallback to individual DB_* variables (useful for local development)
 if not DATABASE_URL:
