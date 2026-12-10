@@ -5,6 +5,7 @@ psycopg2-binary
 pydantic
 pydantic-settings
 redis
+upstash-redis
 python-multipart
 python-dotenv
 passlib
